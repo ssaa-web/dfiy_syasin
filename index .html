@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Dify備品カメラ</title>
+  <style>
+    body { font-family: sans-serif; text-align: center; padding: 20px; }
+    video { border: 1px solid #ccc; border-radius: 8px; margin-bottom: 10px; }
+    button { padding: 10px 20px; font-size: 16px; border-radius: 5px; margin: 5px; }
+    #result { margin-top: 15px; font-weight: bold; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>撮影して自動登録</h1>
+  <video id="video" width="300" autoplay playsinline></video><br>
+  <button id="snap">撮影して送信</button>
+  <div id="result"></div>
+
+  <script>
+    const video = document.getElementById('video');
+    const snap = document.getElementById('snap');
+    const resultDiv = document.getElementById('result');
+
+    // カメラ起動
+    async function startCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+        video.srcObject = stream;
+      } catch (err) {
+        console.error(err);
+        resultDiv.innerText = "カメラ起動エラー: " + err.message;
+      }
+    }
+
+    startCamera();
+
+    snap.addEventListener('click', async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+      const base64Image = canvas.toDataURL('image/png').split(',')[1];
+
+      resultDiv.innerText = "OCR処理中…";
+
+      try {
+        // 1️⃣ Dify API で OCR
+        const difyApiKey = "＜Dify APIキー＞";  // ←自分のAPIキーに置き換える
+        const difyResponse = await fetch("https://api.dify.ai/v1/chat-messages", {
+          method: "POST",
+          headers: {
+            "Authorization": "Bearer " + difyApiKey,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            inputs: {},
+            response_mode: "blocking",
+            files: [{ type: "image", transfer_method: "base64", data: base64Image, mime_type: "image/png" }],
+            query: "この画像から数字を抽出してください。数字だけ返してください。"
+          })
+        });
+
+        const difyResult = await difyResponse.json();
+        const bihinNumber = difyResult.answer?.trim();
+        if (!bihinNumber) { resultDiv.innerText = "数字を認識できませんでした"; return; }
+
+        // 2️⃣ GAS doPost に送信
+        const gasUrl = "＜あなたの doPost WebアプリURL＞";  // ←既存のdoPost URLに置き換える
+        const postResponse = await fetch(gasUrl, {
+          method: "POST",
+          body: JSON.stringify({ bihin_number: bihinNumber }),
+          headers: { "Content-Type": "application/json" }
+        });
+
+        const postResult = await postResponse.text();
+        resultDiv.innerText = `OCR結果: ${bihinNumber}\n${postResult}`;
+
+      } catch (err) {
+        console.error(err);
+        resultDiv.innerText = "送信エラー: " + err.message;
+      }
+    });
+  </script>
+</body>
+</html>
